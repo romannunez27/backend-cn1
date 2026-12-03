@@ -11,6 +11,7 @@
         </processorPath>
         <module name="orders" />
         <module name="catalog" />
+        <module name="bff" />
       </profile>
     </annotationProcessing>
   </component>
