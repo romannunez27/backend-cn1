@@ -1,21 +1,37 @@
+
 package ms_pedidos_360.catalog.service;
 
+import ms_pedidos_360.catalog.event.PrioridadNombreCambiadoEvent;
 import ms_pedidos_360.catalog.exception.PrioridadDuplicadaException;
 import ms_pedidos_360.catalog.exception.PrioridadNoEncontradaException;
 import ms_pedidos_360.catalog.model.Prioridad;
 import ms_pedidos_360.catalog.repository.PrioridadRepository;
-import org.springframework.stereotype.Service;
 
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class PrioridadService {
 
     private final PrioridadRepository prioridadRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public PrioridadService(PrioridadRepository prioridadRepository) {
+    public PrioridadService(
+            PrioridadRepository prioridadRepository,
+            ApplicationEventPublisher eventPublisher) {
+
         this.prioridadRepository = prioridadRepository;
+        this.eventPublisher = eventPublisher;
     }
+
+    // ============================================
+    // LISTAR PRIORIDADES
+    // ============================================
 
     public List<Prioridad> listarPrioridades() {
         return prioridadRepository.findByActivoTrue();
@@ -34,11 +50,18 @@ public class PrioridadService {
                 );
     }
 
+    // ============================================
+    // CREAR PRIORIDAD - EP2
+    // ============================================
+
     public Prioridad crear(Prioridad prioridad) {
 
-        if (prioridadRepository.existsByNombreIgnoreCase(prioridad.getNombre())) {
+        if (prioridadRepository.existsByNombreIgnoreCase(
+                prioridad.getNombre())) {
+
             throw new PrioridadDuplicadaException(
-                    "Ya existe una prioridad con el nombre: " + prioridad.getNombre()
+                    "Ya existe una prioridad con el nombre: "
+                            + prioridad.getNombre()
             );
         }
 
@@ -48,12 +71,19 @@ public class PrioridadService {
         return prioridadRepository.save(prioridad);
     }
 
+    // ============================================
+    // ACTUALIZAR PRIORIDAD - KAFKA EP3
+    // ============================================
+
+    @Transactional
     public Prioridad actualizar(Long id, Prioridad datosPrioridad) {
 
         Prioridad prioridad = buscarPorId(id);
 
         var prioridadMismoNombre =
-                prioridadRepository.findByNombreIgnoreCase(datosPrioridad.getNombre());
+                prioridadRepository.findByNombreIgnoreCase(
+                        datosPrioridad.getNombre()
+                );
 
         if (prioridadMismoNombre.isPresent()
                 && !prioridadMismoNombre.get().getId().equals(id)) {
@@ -64,6 +94,9 @@ public class PrioridadService {
             );
         }
 
+        // EP3: Conservar nombre anterior
+        String nombreAnterior = prioridad.getNombre();
+
         prioridad.setNombre(datosPrioridad.getNombre());
         prioridad.setDescripcion(datosPrioridad.getDescripcion());
 
@@ -71,8 +104,31 @@ public class PrioridadService {
             prioridad.setActivo(datosPrioridad.getActivo());
         }
 
-        return prioridadRepository.save(prioridad);
+        // Persistir cambios en RDS
+        Prioridad guardada = prioridadRepository.save(prioridad);
+
+        // EP3: Generar evento solamente si cambio el nombre
+        if (!nombreAnterior.equals(guardada.getNombre())) {
+
+            PrioridadNombreCambiadoEvent evento =
+                    new PrioridadNombreCambiadoEvent(
+                            UUID.randomUUID(),
+                            Instant.now(),
+                            guardada.getId(),
+                            nombreAnterior,
+                            guardada.getNombre()
+                    );
+
+            // Kafka publicara el evento despues del commit
+            eventPublisher.publishEvent(evento);
+        }
+
+        return guardada;
     }
+
+    // ============================================
+    // DESACTIVAR PRIORIDAD - EP2
+    // ============================================
 
     public void desactivar(Long id) {
 
