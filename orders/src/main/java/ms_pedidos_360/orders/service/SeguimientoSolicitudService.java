@@ -43,7 +43,8 @@ public class SeguimientoSolicitudService {
         // Aplicar regla de negocio
         AtencionSolicitud.TipoAtencion resultado;
 
-        if ("ALTA".equalsIgnoreCase(evento.prioridadNombre().strip())) {
+        if ("ALTA".equalsIgnoreCase(evento.prioridadNombre().strip())
+                || "ALTO".equalsIgnoreCase(evento.prioridadNombre().strip())) {
             resultado = AtencionSolicitud.TipoAtencion.ATENCION_PREFERENTE;
         } else {
             resultado = AtencionSolicitud.TipoAtencion.ATENCION_NORMAL;
